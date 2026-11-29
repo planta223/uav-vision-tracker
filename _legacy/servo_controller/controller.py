@@ -14,7 +14,6 @@ PORT = "COM4"
 BAUD = 115200
 PAN_AXIS = 0
 TILT_AXIS = 1
-X_BUTTON = 2
 Y_BUTTON = 3
 PAN_INVERT = False
 TILT_INVERT = True
@@ -86,9 +85,6 @@ def run_console(stick, link) -> int:
                     print("Control mode" if mode_active else "Standby mode")
                     if not mode_active:
                         link.write(b"V,0,0\n")
-                elif event.type == pygame.JOYBUTTONDOWN and event.button == X_BUTTON and mode_active:
-                    link.write(b"X\n")
-                    print("Motor 3 one-turn command sent")
             pygame.event.pump()
             if mode_active:
                 pan = speed_from_axis(stick.get_axis(PAN_AXIS), PAN_INVERT)
@@ -123,9 +119,7 @@ def run_window(stick, link) -> int:
     tilt_label = label("틸트: 정지", 14)
     pan_label.pack(fill="x", padx=20, pady=2)
     tilt_label.pack(fill="x", padx=20, pady=2)
-    x_label = label("Motor 3 (SG90 360): X를 눌러 한 바퀴 회전", 11)
-    x_label.pack(fill="x", padx=20, pady=(6, 2))
-    buttons_label = label(f"누른 버튼: 없음  |  X={X_BUTTON}, Y={Y_BUTTON}", 10)
+    buttons_label = label(f"누른 버튼: 없음  |  Y={Y_BUTTON}", 10)
     buttons_label.pack(fill="x", padx=20, pady=2)
     ack_label = label("Arduino 수신 확인: 아직 없음", 10)
     ack_label.pack(fill="x", padx=20, pady=2)
@@ -176,21 +170,13 @@ def run_window(stick, link) -> int:
                     pan_label.config(text="팬: 정지 (중립 위치 유지)")
                     tilt_label.config(text="틸트: 정지 (중립 위치 유지)")
                     add_log("Y 입력: 대기 모드 전환, 두 축 정지 명령 전송")
-            elif event.type == pygame.JOYBUTTONDOWN and event.button == X_BUTTON:
-                if mode_active:
-                    link.write(b"X\n")
-                    x_label.config(text="Motor 3: X 명령 전송 — Arduino 응답 대기")
-                    add_log("X 입력: SG90 360 한 바퀴 명령 전송")
-                else:
-                    add_log("대기 모드에서 X 입력: 보내지 않음")
-
         pygame.event.pump()
         pan_raw = stick.get_axis(PAN_AXIS)
         tilt_raw = stick.get_axis(TILT_AXIS)
         pan_rate = speed_from_axis(pan_raw, PAN_INVERT)
         tilt_rate = speed_from_axis(tilt_raw, TILT_INVERT)
         pressed = [i for i in range(stick.get_numbuttons()) if stick.get_button(i)]
-        buttons_label.config(text=f"누른 버튼: {pressed or '없음'}  |  X={X_BUTTON}, Y={Y_BUTTON}")
+        buttons_label.config(text=f"누른 버튼: {pressed or '없음'}  |  Y={Y_BUTTON}")
         if mode_active:
             pan_label.config(text=f"팬: {pan_rate:+d} 펄스/초  (축 {PAN_AXIS}: {pan_raw:+.3f})")
             tilt_label.config(text=f"틸트: {tilt_rate:+d} 펄스/초  (축 {TILT_AXIS}: {tilt_raw:+.3f})")
@@ -209,9 +195,6 @@ def run_window(stick, link) -> int:
                 if response.startswith("ACK,V,"):
                     ack_count += 1
                     ack_label.config(text=f"Arduino 수신 확인: {response}  ({ack_count}회)")
-                elif response.startswith("ACK,X,"):
-                    x_label.config(text=f"Motor 3: {response}")
-                    add_log(f"Arduino 응답: {response}")
         root.after(33, tick)
 
     try:

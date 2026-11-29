@@ -114,7 +114,7 @@ class LatencyLogger:
             self.emit('rx_error', error=repr(exc))
             self.metadata['rx_error'] = repr(exc)
 
-    def send(self, command, scenario, vision=None, shot=False):
+    def send(self, command, scenario, vision=None):
         # Never reuse an ID within a run. At 20 Hz this covers ~54 minutes.
         if self.seq == 65535:
             raise RuntimeError('Latency sequence exhausted; start a new recording')
@@ -122,8 +122,6 @@ class LatencyLogger:
         packet = f'L,{self.seq},{command}\n'.encode('ascii')
         if len(packet.rstrip(b'\n')) > 31:
             raise ValueError('Instrumented command exceeds firmware line capacity')
-        if shot:
-            packet += b'X\n'
         begin = time.perf_counter_ns()
         try:
             written = self.port.write(packet)
@@ -134,7 +132,7 @@ class LatencyLogger:
             raise
         end = time.perf_counter_ns()
         self.emit('command', pc_ns=begin, seq=self.seq, scenario=scenario,
-                  command=command, write_end_ns=end, vision=vision, shot=shot)
+                  command=command, write_end_ns=end, vision=vision)
 
     def close(self):
         self.stop.set()

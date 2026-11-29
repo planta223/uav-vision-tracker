@@ -1,5 +1,7 @@
 # Motor control firmware
 
+`no_shot` 브랜치는 추적 스텝모터 제어만 포함합니다. 보조 모터의 `X` 명령 처리와 D7 출력 코드는 제거했습니다. 변경된 동작은 이 브랜치의 펌웨어를 다시 업로드한 뒤 적용됩니다.
+
 담당자 : 정지혜
 
 Arduino Uno용 PlatformIO 프로젝트입니다. `Core/Src`와 `Core/Inc`를 사용하며,

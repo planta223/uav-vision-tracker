@@ -1,4 +1,3 @@
-#include <Servo.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,19 +8,12 @@ const byte MOTOR1_DIR = 4;
 const byte MOTOR2_EN = 5;
 const byte MOTOR2_STP = 6;
 const byte MOTOR2_DIR = 7;
-const byte MOTOR3_SERVO_PIN = 9;  // SG90 360 continuous-rotation servo signal
 const byte STATUS_LED_PIN = LED_BUILTIN;
 
 const int MAX_STEP_RATE = 1200;
 const unsigned long STEP_HIGH_US = 100;
 const unsigned long STEP_LOW_MIN_US = 100;
 const unsigned long CONTROL_TIMEOUT_MS = 500;
-
-// Continuous servo timing: calibrate these with your SG90 and power supply.
-// TowerPro publishes 110 RPM at 4.8 V (about 545 ms/rev); 550 ms is a starting value.
-const int M3_STOP_US = 1500;       // adjust slightly if the servo creeps at rest
-const int M3_FORWARD_US = 2000;    // full speed in one direction
-const unsigned long M3_TURN_MS = 550;
 
 struct StepperAxis {
   byte enablePin;
@@ -38,9 +30,6 @@ struct StepperAxis {
 // Positive speed uses DIR=LOW, matching the supplied CW test.
 StepperAxis tiltAxis = {MOTOR1_EN, MOTOR1_STP, MOTOR1_DIR, 0, false, LOW, 0, 0, 0};
 StepperAxis panAxis  = {MOTOR2_EN, MOTOR2_STP, MOTOR2_DIR, 0, false, LOW, 0, 0, 0};
-Servo motor3;
-bool motor3Busy = false;
-unsigned long motor3StopAtMs = 0;
 
 char lineBuffer[40];
 byte lineLength = 0;
@@ -95,23 +84,8 @@ void updateAxis(StepperAxis &axis) {
   }
 }
 
-void startMotor3Turn() {
-  if (motor3Busy) {
-    Serial.println("ACK,X,BUSY");
-    return;
-  }
-  motor3.writeMicroseconds(M3_FORWARD_US);
-  motor3Busy = true;
-  motor3StopAtMs = millis() + M3_TURN_MS;
-  Serial.println("ACK,X,STARTED");
-}
-
 void processLine(char *line) {
   if (line[0] == '\0') return;
-  if (strcmp(line, "X") == 0) {
-    startMotor3Turn();
-    return;
-  }
 
   // Protocol: V,<pan steps/s>,<tilt steps/s>; centered stick sends zero speed.
   if (line[0] != 'V' || line[1] != ',') return;
@@ -148,8 +122,6 @@ void setup() {
   digitalWrite(STATUS_LED_PIN, LOW);
   initializeAxis(tiltAxis);
   initializeAxis(panAxis);
-  motor3.attach(MOTOR3_SERVO_PIN);
-  motor3.writeMicroseconds(M3_STOP_US);
   lastControlMs = millis();
 }
 
@@ -174,11 +146,6 @@ void loop() {
   updateAxis(tiltAxis);
   updateAxis(panAxis);
 
-  if (motor3Busy && (long)(millis() - motor3StopAtMs) >= 0) {
-    motor3.writeMicroseconds(M3_STOP_US);
-    motor3Busy = false;
-    Serial.println("ACK,X,DONE");
-  }
 
   if (digitalRead(STATUS_LED_PIN) == HIGH && (long)(millis() - ledOffAtMs) >= 0) {
     digitalWrite(STATUS_LED_PIN, LOW);

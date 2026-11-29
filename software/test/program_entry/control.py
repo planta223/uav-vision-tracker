@@ -50,7 +50,6 @@ def get_vision_data():
 
 try:
     while running:
-        shot_requested = False
 
         # Event Processing
         for event in pygame.event.get():
@@ -76,18 +75,6 @@ try:
 
                 elif event.key == pygame.K_ESCAPE:
                     running = False
-
-                elif event.key == pygame.K_SPACE:
-                    if mode in ("PC", "AUTO") and pygame.key.get_focused():
-                        shot_requested = True
-
-            elif event.type == pygame.JOYBUTTONDOWN:
-                if (
-                    event.button == 4
-                    and mode == "MANUAL"
-                    and pygame.key.get_focused()
-                ):
-                    shot_requested = True
 
             elif event.type == pygame.JOYDEVICEADDED:
                 if joystick is None:
@@ -158,8 +145,6 @@ try:
         else:
             ser.write(f"{data}\n".encode())
 
-        if shot_requested and mode in ("PC", "MANUAL", "AUTO"):
-            ser.write(b"X\n")
 
         # Show Arduino mode changes and CAN results without blocking pygame.
         if not latency and ser.in_waiting:

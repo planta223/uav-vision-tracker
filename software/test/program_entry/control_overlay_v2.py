@@ -366,7 +366,7 @@ def main():
             cv2.addWeighted(panel, 0.85, frame, 0.15, 0, frame)
             lines = [f'Mode: {mode} | Command: {command} | Camera: {args.camera}',
                      'F1/1: PC  F2/2: MANUAL  F3/3: AUTO  Q: stop & select frames  ESC: exit',
-                     'PC: WASD (hold)    SPACE: Shot (PC / AUTO)    Xbox LB: Shot (MANUAL)',
+                     'PC: WASD (hold)',
                      f'Xbox: {"Connected" if joystick else "Disconnected"} | Vision: {("WAITING" if stale else "OK") if mode == "AUTO" else "PREVIEW"}',
                      f'REC 5 FPS: {recorded.frames_written} frames | Status: {error or status}']
             for i, line in enumerate(lines):
@@ -381,7 +381,6 @@ def main():
                 break
             hwnd = user32.FindWindowW(None, window)
             focused = bool(hwnd) and user32.GetForegroundWindow() == hwnd
-            shot = False
             if focused:
                 if key in (0x700000, ord('1')):
                     mode = 'PC'
@@ -389,7 +388,6 @@ def main():
                     mode = 'MANUAL'
                 elif key in (0x720000, ord('3')):
                     mode = 'AUTO'
-                shot = key == 32 and mode in ('PC', 'AUTO')
             if mode == 'AUTO':
                 worker.auto_enabled.set()
             else:
@@ -404,8 +402,6 @@ def main():
                     elif event.type == pygame.JOYDEVICEREMOVED:
                         if joystick and event.instance_id == joystick.get_instance_id():
                             joystick = None
-                    elif event.type == pygame.JOYBUTTONDOWN:
-                        shot |= focused and mode == 'MANUAL' and event.button == 4
             command = 'I'
             if mode == 'AUTO' and not stale and error is None:
                 command = 'A,{},{},{}'.format(*values)
@@ -417,12 +413,8 @@ def main():
                 command = f'M,{round(joystick.get_axis(0) * 1200)},{round(joystick.get_axis(1) * 1200)}'
             if not serial_failed:
                 try:
-                    if started >= next_send or shot:
+                    if started >= next_send:
                         ser.write(f'{command}\n'.encode())
-                        if shot:
-                            ser.write(b'X\n')
-                            status = 'Shot command sent'
-                            print(status, flush=True)
                         next_send = started + 0.05
                     if ser.in_waiting:
                         print(ser.read(ser.in_waiting).decode('utf-8', errors='replace'),
@@ -431,7 +423,6 @@ def main():
                     serial_failed = True
                     status = 'SERIAL ERROR - controls disabled; check USB/COM and restart'
                     print(f'{status}: {exc}', flush=True)
-                    # Never retry a possibly partially transmitted shot command.
                     close_serial(ser, send_stop=False)
             if error:
                 raise RuntimeError(error)

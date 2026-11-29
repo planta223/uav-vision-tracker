@@ -162,13 +162,13 @@ class MeasurementTests(unittest.TestCase):
             finally:
                 logger.close()
 
-    def test_dashboard_traced_shot_keeps_one_write(self):
+    def test_dashboard_traced_control_keeps_one_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             port = FakePort()
             logger = LatencyLogger(Path(tmp) / 'dashboard.csv', port, {})
             try:
-                send_packet(port, 'P,x', True, logger, 'pc')
-                self.assertEqual(port.writes, [b'L,1,P,x\nX\n'])
+                send_packet(port, 'P,x', logger, 'pc')
+                self.assertEqual(port.writes, [b'L,1,P,x\n'])
             finally:
                 logger.close()
 

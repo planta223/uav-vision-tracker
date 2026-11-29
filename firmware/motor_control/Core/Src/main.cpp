@@ -6,7 +6,6 @@
 #include "can_comm.h"
 #include "manual.h"
 #include "pc.h"
-#include "shot_motor.h"
 #include "auto.h"
 #include "motor_telemetry.h"
 #include "latency.h"
@@ -209,11 +208,6 @@ void process_command(char* data) {
         handle_command(IDLE, 0, 0);
     }
 
-    else if (strcmp(data, "X") == 0) {
-        if ((mode == PC || mode == MANUAL || mode == AUTO) && armed && !stop_pending) {
-            shot_motor_trigger();
-        }
-    }
 }
 
 // Serial Reception
@@ -260,7 +254,6 @@ void serial_receive() {
 }
 
 void setup() {
-    shot_motor_init();
 
     Serial.begin(SERIAL_BAUD_RATE);
 
@@ -285,7 +278,6 @@ void loop() {
         set_mode(IDLE);
     }
     
-    shot_motor_update();
 
     service_stop();
 

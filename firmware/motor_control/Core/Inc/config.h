@@ -43,9 +43,6 @@
 #define AUTO_TILT_MAX_RPM  100
 #define AUTO_MOTOR_MAX_RPM 100
 
-// Shot motor output pin and HIGH pulse duration in milliseconds.
-#define SHOT_MOTOR_PIN         7
-#define SHOT_MOTOR_DURATION_MS 1330UL
 
 #define VISION_FRAME_WIDTH   1280
 #define VISION_FRAME_HEIGHT  720

@@ -89,7 +89,7 @@ session files, under its timestamped recording directory. The terminal prints
 the full CSV path; the dashboard displays `LATENCY REC`. Analyze that CSV with
 `analyze_latency.py` below. Alternatively, use `--latency-csv software/test/logger/_logs/20261129_120000/20261129_120000.csv`
 to select an explicit filename. Measurement remains OFF without either flag.
-Existing calibration, mode controls, shot handling, video and review UI remain
+Existing calibration, mode controls, video and review UI remain
 available. `--scenario` and `--notes` also work in the dashboard.
 
 Dashboard capture runs continuously and can overwrite frames before inference.

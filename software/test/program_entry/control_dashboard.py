@@ -1,4 +1,4 @@
-"""COMET dashboard: calibrated tracking, simulated shot, 5 FPS raw recording.
+"""COMET dashboard: calibrated tracking and 5 FPS raw recording.
 
 One new executable source; reuses the installed uav_tracker vision package.
 --preview writes a UI preview without connecting hardware. --self-test runs checks.
@@ -20,7 +20,6 @@ VISION_DIR = Path(__file__).resolve().parents[3] / "software" / "vision"
 OFFSET_X = 101
 OFFSET_Y = 134
 ALIGN_TOLERANCE = 20
-DWELL_SECONDS = 3.0
 MAX_OBSERVATION_GAP = 0.5
 
 
@@ -266,64 +265,6 @@ def calibrated_error(point, width, height, offset_x=OFFSET_X, offset_y=OFFSET_Y)
     return point['cx'] - (width / 2 + offset_x), point['cy'] - (height / 2 + offset_y)
 
 
-class AlignmentGate:
-    """Advance only on distinct, fresh observations of the same tracked object."""
-    def __init__(self, dwell=DWELL_SECONDS, tolerance=ALIGN_TOLERANCE,
-                 max_gap=MAX_OBSERVATION_GAP):
-        self.dwell, self.tolerance, self.max_gap = dwell, tolerance, max_gap
-        self.reset()
-
-    def reset(self):
-        self.target_id = None
-        self.sequence = -1
-        self.since = None
-        self.last_time = None
-        self.elapsed = 0.0
-        self.latched = False
-        self.state = 'searching'
-
-    def interrupt(self, state='searching'):
-        self.since = None
-        self.elapsed = 0.0
-        self.state = state
-
-    def update(self, sequence, observed_at, target_id, error, now):
-        if observed_at <= 0 or now - observed_at > self.max_gap:
-            self.interrupt('stale')
-            return False
-        if sequence == self.sequence:
-            return False
-        self.sequence = sequence
-        if target_id is None or error is None:
-            self.interrupt('searching')
-            return False
-        if target_id != self.target_id:
-            self.target_id, self.latched = target_id, False
-            self.interrupt()
-            self.last_time = None
-        if self.last_time is not None and (observed_at <= self.last_time or
-                                           observed_at - self.last_time > self.max_gap):
-            self.interrupt()
-        self.last_time = observed_at
-        if abs(error[0]) > self.tolerance or abs(error[1]) > self.tolerance:
-            self.latched = False
-            self.interrupt('aligning')
-            return False
-        if self.since is None:
-            self.since = observed_at
-            self.latched = False
-        self.elapsed = min(self.dwell, observed_at - self.since)
-        self.state = 'ready' if self.elapsed >= self.dwell else 'holding'
-        return self.state == 'ready'
-
-    def mark_sent(self):
-        self.latched = True
-        # Start a new full dwell on the next distinct, fresh observation.
-        self.since = None
-        self.elapsed = 0.0
-        self.state = 'sent'
-
-
 class TrackingWorker:
     """The recorder owns capture. This thread consumes copies for inference only."""
     def __init__(self, source, factory, pick_target, offset, latency=None):
@@ -421,7 +362,7 @@ class Dashboard:
                 path = next((p for p in choices if p.exists()), None)
                 self.fonts[size, bold] = ImageFont.truetype(str(path), size) if path else ImageFont.load_default()
 
-    def render(self, frame, mode, result, gate, connected, frames_written,
+    def render(self, frame, mode, result, connected, frames_written,
                elapsed, joystick=False, note='', vision_status='preview', camera_ok=True,
                now=None, recording_ok=True, latency_status=''):
         from PIL import Image, ImageDraw
@@ -500,7 +441,7 @@ class Dashboard:
                     d.rectangle((x1, y1, x2, y2), outline=color, width=1)
 
         rx, ry = point(source_w / 2 + self.offset[0], source_h / 2 + self.offset[1])
-        color = self.GOLD if gate.state in ('holding', 'ready') else self.TEAL if gate.latched else self.WHITE
+        color = self.WHITE
         box = self.tolerance * scale
         d.rectangle((rx - box, ry - box, rx + box, ry + box), outline=color, width=1)
         for a, b in ((-14, -5), (5, 14)):
@@ -508,15 +449,9 @@ class Dashboard:
             d.line((rx, ry + a, rx, ry + b), fill=self.WHITE, width=2)
         d.ellipse((rx - 1, ry - 1, rx + 1, ry + 1), fill=self.WHITE)
         d.arc((rx - 34, ry - 34, rx + 34, ry + 34), 0, 360, fill='#526478', width=3)
-        progress = max(0, min(1, gate.elapsed / gate.dwell))
-        if progress:
-            d.arc((rx - 34, ry - 34, rx + 34, ry + 34), -90, -90 + progress * 360, fill=color, width=3)
-
         card((1180, 120, 1572, 252))
         text(1202, 140, 'TARGET STATUS', 12, self.MUTED, True)
-        labels = dict(searching='대상 탐색 중', aligning='정렬 중', holding='정렬 유지 중',
-                      ready='조건 충족', sent='모의 동작 요청 완료', stale='영상 갱신 대기')
-        label = labels.get(gate.state, '대상 탐색 중') if mode == 'AUTO' else '수동 제어 준비'
+        label = '추적 중' if fresh and mode == 'AUTO' else '대상 탐색 중' if mode == 'AUTO' else '수동 제어 준비'
         if not connected:
             label, color = '제어 연결 끊김', self.RED
         elif vision_status == 'error':
@@ -539,17 +474,8 @@ class Dashboard:
         d.line((1375, 325, 1375, 400), fill=self.BORDER)
         text(1202, 420, '영상 좌표 · 오른쪽 +X / 아래쪽 +Y', 13, self.MUTED)
 
-        card((1180, 471, 1572, 678))
-        text(1202, 492, 'ALIGNMENT HOLD', 12, self.MUTED, True)
-        text(1202, 523, f'{gate.elapsed:.1f}', 48, color, True)
-        text(1304, 555, f'/ {gate.dwell:.1f} sec', 20, self.MUTED)
-        d.rounded_rectangle((1202, 596, 1550, 604), radius=4, fill='#27364b')
-        if progress:
-            d.rounded_rectangle((1202, 596, 1202 + max(8, 348 * progress), 604), radius=4, fill=color)
-        text(1202, 624, f'동일 타깃 · ±{self.tolerance}px 연속 유지', 14, self.MUTED)
-
         key_items = [('F1', 'PC'), ('F2', 'MANUAL'), ('F3', 'AUTO'),
-                     ('WASD', '이동'), ('SPACE', '모의 동작'), ('Q', '녹화 종료·분석'), ('ESC', '종료')]
+                     ('WASD', '이동'), ('Q', '녹화 종료·분석'), ('ESC', '종료')]
         x = 28
         for key, label in key_items:
             kw = max(38, 14 + len(key) * 9)
@@ -564,12 +490,12 @@ class Dashboard:
         return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
 
 
-def send_packet(port, command, shot=False, latency=None, scenario='', vision=None):
-    """One write keeps the control command and optional simulated request adjacent."""
+def send_packet(port, command, latency=None, scenario='', vision=None):
+    """Send one tracking control command."""
     if latency:
-        latency.send(command, scenario, vision, shot=shot)
+        latency.send(command, scenario, vision)
         return
-    packet = (command + '\n' + ('X\n' if shot else '')).encode()
+    packet = (command + '\n').encode()
     if port.write(packet) != len(packet):
         raise OSError('Incomplete serial write')
 
@@ -582,8 +508,6 @@ def main():
     parser.add_argument('--latency-csv', type=Path, help='Record latency to an explicit new CSV path')
     parser.add_argument('--scenario', default='auto', help='Override automatic latency scenario labels')
     parser.add_argument('--notes', default='', help='Latency trial conditions: load, voltage, environment')
-    parser.add_argument('--disable_shot', action='store_true',
-                        help='Disable automatic and manual simulated shot requests; keep tracking enabled')
     parser.add_argument('--vision-dir', type=Path, default=VISION_DIR)
     parser.add_argument('--output-dir', type=Path, default=Path(__file__).resolve().parents[1] / 'logger' / '_logs')
     parser.add_argument('--offset-x', type=float, default=OFFSET_X)
@@ -630,7 +554,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=False)
     save_json(directory / 'samples.json', [])
     offset = (args.offset_x, args.offset_y)
-    dashboard, gate = Dashboard(offset), AlignmentGate()
+    dashboard = Dashboard(offset)
     print(f'Recording directory: {directory}', flush=True)
     started = time.monotonic()
     try:
@@ -654,7 +578,7 @@ def main():
                 camera=args.camera, camera_backend='dshow', requested_camera_fps=30,
                 requested_resolution=[1280, 720], raw_recording_fps=5,
                 offset=list(offset), scenario=args.scenario, notes=args.notes,
-                disable_shot=args.disable_shot, session_directory=str(directory.resolve()),
+                session_directory=str(directory.resolve()),
                 pc_receive_definition='In-process result ready; no Vision stdout IPC',
                 vision_sampling='Frames selected by inference worker; capture may overwrite other frames'))
             worker.latency = latency
@@ -688,16 +612,13 @@ def main():
                 break
             hwnd = user32.FindWindowW(None, window)
             focused = bool(hwnd) and user32.GetForegroundWindow() == hwnd
-            manual_shot = False
             if focused:
                 new_mode = {0x700000: 'PC', ord('1'): 'PC', 0x710000: 'MANUAL',
                             ord('2'): 'MANUAL', 0x720000: 'AUTO', ord('3'): 'AUTO'}.get(key)
                 if new_mode and new_mode != mode:
                     mode = new_mode
-                    gate.reset()
                     result = None
                     worker.set_auto(mode == 'AUTO')
-                manual_shot = key == 32 and mode in ('PC', 'AUTO')
             if pygame is not None:
                 for event in pygame.event.get():
                     if event.type == pygame.JOYDEVICEADDED and joystick is None:
@@ -706,9 +627,7 @@ def main():
                     elif event.type == pygame.JOYDEVICEREMOVED:
                         if joystick and event.instance_id == joystick.get_instance_id():
                             joystick = None
-                    elif event.type == pygame.JOYBUTTONDOWN:
-                        manual_shot |= focused and mode == 'MANUAL' and event.button == 4
-            command, auto_shot = 'I', False
+            command = 'I'
             fresh = result is not None and now - result['observed_at'] <= MAX_OBSERVATION_GAP
             calibrated_resolution = frame is not None and frame.shape[:2] == (720, 1280)
             if mode == 'AUTO' and connected and camera_ok and fresh and not vision_error and calibrated_resolution:
@@ -719,19 +638,14 @@ def main():
                     dx, dy = round(error[0]), round(-error[1])
                     if -32768 <= dx <= 32767 and -32768 <= dy <= 32767:
                         command = f'A,{dx},{dy},1'
-                auto_shot = gate.update(result['sequence'], result['observed_at'],
-                                        result['target_id'], error, now)
-            elif mode == 'AUTO':
-                gate.interrupt('stale')
             elif focused and mode == 'PC':
                 direction = next((c for c in 'adws' if user32.GetAsyncKeyState(ord(c.upper())) & 0x8000), 'x')
                 command = f'P,{direction}'
             elif focused and mode == 'MANUAL' and joystick:
                 command = f'M,{round(joystick.get_axis(0) * 1200)},{round(joystick.get_axis(1) * 1200)}'
-            shot = not args.disable_shot and (manual_shot or auto_shot) and command != 'I'
             if connected:
                 try:
-                    if now >= next_send or shot:
+                    if now >= next_send:
                         scenario = mode.lower()
                         metadata = None
                         if mode == 'AUTO':
@@ -742,19 +656,14 @@ def main():
                         if mode != previous_sent_mode:
                             scenario = 'mode_transition'
                         previous_sent_mode = mode
-                        send_packet(port, command, shot, latency,
+                        send_packet(port, command, latency,
                                     args.scenario if args.scenario != 'auto' else scenario, metadata)
                         next_send = now + 0.05
-                        if shot:
-                            if mode == 'AUTO':
-                                gate.mark_sent()
-                            print(f'Simulated shot requested ({"auto" if auto_shot else "manual"})', flush=True)
                     if not latency and port.in_waiting:
                         print(port.read(port.in_waiting).decode('utf-8', errors='replace'), end='', flush=True)
                 except (serial.SerialException, OSError) as exc:
                     print(f'Serial error: {exc}', flush=True)
                     connected = False
-                    gate.interrupt('stale')
                     note = '제어 연결이 끊겼습니다. USB 연결 확인 후 다시 실행하세요.'
                     close_serial(port, send_stop=False)
             shown_note = note
@@ -765,8 +674,8 @@ def main():
             elif vision_error:
                 shown_note = '추적 모델 오류입니다. F1으로 전환한 뒤 F3으로 다시 시도하세요.'
             elif mode == 'AUTO' and fresh and result['error'] is not None and result['target_id'] is None:
-                shown_note = '대상 ID 확인 중 · ID가 확인되면 3초 조건 검사를 시작합니다.'
-            ui = dashboard.render(frame, mode, result, gate, connected, source.frames_written,
+                shown_note = '대상 ID 확인 중'
+            ui = dashboard.render(frame, mode, result, connected, source.frames_written,
                                   now - started, joystick is not None, shown_note,
                                   vision_status, camera_ok, now, not source.error,
                                   ('LATENCY LOG ERROR' if latency.error else 'LATENCY REC') if latency else '')
@@ -803,9 +712,6 @@ def main():
                     fps=5, frames=source.frames_written, repeated_frames=source.duplicates,
                     resolution=source.size, recording_error=source.error,
                     calibration_offset=list(offset), calibration_resolution=[1280, 720],
-                    auto_shot=dict(enabled=not args.disable_shot,
-                                   tolerance=ALIGN_TOLERANCE, dwell_seconds=DWELL_SECONDS,
-                                   max_observation_gap=MAX_OBSERVATION_GAP),
                     delta_convention='samples: selected-center, +x right, +y down; serial dy inverted'))
         finally:
             if worker is not None:
@@ -835,11 +741,8 @@ def preview(path, offset=(OFFSET_X, OFFSET_Y)):
     cx, cy = width / 2 + offset[0] + 12, height / 2 + offset[1] - 8
     cv2.circle(frame, (round(cx), round(cy)), 28, (110, 133, 133), -1, cv2.LINE_AA)
     target = SimpleNamespace(xyxy=(cx - 56, cy - 40, cx + 56, cy + 40), track_id=7, confidence=0.94)
-    gate = AlignmentGate()
-    for i in range(19):
-        gate.update(i, 10 + i * 0.1, 7, (12, -8), 10 + i * 0.1)
     result = dict(observed_at=11.8, target_id=7, error=(12, -8), detections=[target], target=target, fps=24.6)
-    ui = Dashboard(offset).render(frame, 'AUTO', result, gate, True, 642, 128.4,
+    ui = Dashboard(offset).render(frame, 'AUTO', result, True, 642, 128.4,
                                   True, '', 'tracking', True, 11.8)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(path), ui):
@@ -851,59 +754,9 @@ def self_test():
     import unittest
 
     class Checks(unittest.TestCase):
-        def feed(self, gate, count=31, start=10, target=7, error=(20, -20)):
-            answers = []
-            for i in range(count):
-                t = start + i * 0.1
-                answers.append(gate.update(round(t * 100), t, target, error, t))
-            return answers
-
         def test_offset_and_y_sign(self):
             self.assertEqual(calibrated_error(dict(cx=741, cy=494), 1280, 720), (0, 0))
             self.assertEqual(calibrated_error(dict(cx=751, cy=484), 1280, 720), (10, -10))
-
-        def test_repeated_dwell_without_exiting(self):
-            gate = AlignmentGate()
-            answers = self.feed(gate)
-            self.assertFalse(any(answers[:-1]))
-            self.assertTrue(answers[-1])
-            gate.mark_sent()
-            self.assertEqual(gate.elapsed, 0)
-            self.assertFalse(gate.update(1300, 13, 7, (0, 0), 13.01))
-            answers = self.feed(gate, 31, 13.1)
-            self.assertFalse(any(answers[:-1]))
-            self.assertTrue(answers[-1])
-            gate.mark_sent()
-            self.assertFalse(any(self.feed(gate, 10, 16.2)))
-            gate.update(1800, 18, 7, (21, 0), 18)
-            self.assertTrue(self.feed(gate, 31, 18.1)[-1])
-
-        def test_missing_stale_unknown_and_mode_reset(self):
-            gate = AlignmentGate()
-            self.feed(gate, 20)
-            gate.update(1200, 12, None, None, 12)
-            self.assertFalse(self.feed(gate, 10, 12.1)[-1])
-            self.assertFalse(gate.update(1400, 14, 7, (0, 0), 15))
-            self.assertEqual(gate.elapsed, 0)
-            gate.reset()
-            self.assertFalse(any(self.feed(gate, 40, target=None)))
-
-        def test_same_frame_cannot_complete_dwell(self):
-            gate = AlignmentGate()
-            gate.update(1, 10, 7, (0, 0), 10)
-            for now in (10.1, 10.2, 10.4, 14):
-                self.assertFalse(gate.update(1, 10, 7, (0, 0), now))
-            self.assertEqual(gate.elapsed, 0)
-
-        def test_identity_gap_and_boundary(self):
-            gate = AlignmentGate()
-            self.feed(gate, 20)
-            self.assertFalse(gate.update(2000, 12, 8, (0, 0), 12))
-            self.assertEqual(gate.elapsed, 0)
-            self.assertFalse(gate.update(2100, 13, 8, (0, 0), 13))
-            self.assertEqual(gate.elapsed, 0)
-            self.assertFalse(gate.update(2200, 13.1, 8, (20.01, 0), 13.1))
-            self.assertEqual(gate.state, 'aligning')
 
         def test_packet_and_json_coordinate_convention(self):
             class Port:
@@ -911,8 +764,8 @@ def self_test():
                     self.packet = data
                     return len(data)
             port = Port()
-            send_packet(port, 'A,10,10,1', True)
-            self.assertEqual(port.packet, b'A,10,10,1\nX\n')
+            send_packet(port, 'A,10,10,1')
+            self.assertEqual(port.packet, b'A,10,10,1\n')
             self.assertEqual(make_sample(0, 1280, 720, 650, 370)['delta_y'], 10)
 
         def test_worker_calibrates_target_and_rejects_old_mode(self):

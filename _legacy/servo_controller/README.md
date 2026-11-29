@@ -1,3 +1,7 @@
+# no_shot 변경
+
+이 과거 예제에서도 보조 Motor 3 제어와 X 명령을 제거했습니다. 두 스텝모터 제어만 남아 있습니다. 아래의 과거 배선·설명은 참고 기록입니다.
+
 # 8BitDo → Arduino Uno R3 Pan/Tilt Stepper Controller
 
 본 프로젝트는 Xbox Controller를 이용한 스텝모터 구동 펌웨어/소프트웨어 프로토타입 입니다.
@@ -47,19 +51,17 @@ Use a suitable external supply for the motors and servo; do not power them from 
    python controller.py
    ```
 
-The program starts in standby and sends no motion commands. Press Y to enable the controller. Press Y again or close the window to send stop commands. The window shows step rates and Arduino acknowledgements (`ACK,V,...`). In control mode, X starts one timed SG90 turn; the window reports `ACK,X,STARTED` and `ACK,X,DONE`. `python controller.py --monitor` shows joystick input without opening the Arduino port or sending commands. `python controller.py --ports` lists serial ports.
+The program starts in standby and sends no motion commands. Press Y to enable the controller. Press Y again or close the window to send stop commands. The window shows step rates and Arduino acknowledgements (`ACK,V,...`). `python controller.py --monitor` shows joystick input without opening the Arduino port or sending commands. `python controller.py --ports` lists serial ports.
 
 ## Controls and tuning
 
 - Left stick horizontal controls Pan; vertical controls Tilt. The motors turn while deflected and stop when centered. `DEADZONE`, `MAX_STEP_RATE`, `PAN_INVERT`, and `TILT_INVERT` are near the top of `controller.py`.
 - Arduino STEP pulse HIGH width is `STEP_HIGH_US = 100` microseconds; the minimum LOW interval is also 100 microseconds. The pulse rate follows stick deflection up to 1200 steps/s. Reduce `MAX_STEP_RATE` if the motors skip or stall.
 - The DIR level for positive stick speed is LOW, matching the provided test sketch. If a motor turns the wrong way, invert that axis in Python.
-- SG90 360 servos control speed/direction, not absolute position. `M3_FORWARD_US`, `M3_STOP_US`, and `M3_TURN_MS` in the sketch are adjustable. The default 550 ms is an initial estimate based on TowerPro's published 110 RPM at 4.8 V; actual speed varies by servo, voltage and load. Calibrate the time for one turn with the real servo. Adjust `M3_STOP_US` if it creeps while stopped.
-- A continuous-rotation servo has no position feedback, so a timed turn cannot guarantee exactly 360° without calibration. Pressing X again starts another timed turn once the prior one finishes.
 
 ## Serial protocol
 
-Python sends `V,<pan pulses/s>,<tilt pulses/s>\n` at 30 Hz only in control mode. Zero speed stops that axis without returning it to a home angle. Y mode changes are handled locally; timeout or standby sets both speeds to zero. X sends `X\n` to start Motor 3's timed turn. Baud rate is 115200.
+Python sends `V,<pan pulses/s>,<tilt pulses/s>\n` at 30 Hz only in control mode. Zero speed stops that axis without returning it to a home angle. Y mode changes are handled locally; timeout or standby sets both speeds to zero. Baud rate is 115200.
 
 ## Safety
 
